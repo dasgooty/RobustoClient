@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using FluentAssertions;
 using HarmonyLib;
 using RobustoClient.Patches;
@@ -33,13 +34,41 @@ public class LocalPlayerOverlayFilterTests
     [Fact]
     public void HealthBarPatchTarget_Resolves()
     {
-        var target = SingleTarget(typeof(SelfHealthBarPatch));
+        var legacyTargets = TargetMethods(typeof(SelfHealthBarPatch));
+        var drawTargets = TargetMethods(typeof(SelfHealthBarDrawPatch));
 
-        target.Name.Should().Be("CalcProgress");
-        // The prefix fakes a null result, which is what makes the draw loop skip the entity.
-        ((MethodInfo)target).ReturnType.Should().Be(typeof((float, bool)?));
-        target.GetParameters().Should().Contain(p => p.Name == "uid");
-        AssertAboveInlineThreshold(target);
+        (legacyTargets.Length + drawTargets.Length).Should().Be(
+            1, "exactly one health-bar self-filter hook must activate for the running upstream shape");
+
+        if (legacyTargets.Length == 1)
+        {
+            var target = legacyTargets[0];
+            target.Name.Should().Be("CalcProgress");
+            // The prefix fakes a null result, which is what makes the draw loop skip the entity.
+            ((MethodInfo)target).ReturnType.Should().Be(typeof((float, bool)?));
+            target.GetParameters().Should().Contain(p => p.Name == "uid");
+            AssertAboveInlineThreshold(target);
+            return;
+        }
+
+        var draw = drawTargets[0];
+        draw.Name.Should().Be("Draw");
+        AssertAboveInlineThreshold(draw);
+
+        var transpiler = AccessTools.Method(typeof(SelfHealthBarDrawPatch), "Transpiler");
+        transpiler.Should().NotBeNull();
+
+        var il = new DynamicMethod("HealthBarTranspilerProbe", typeof(void), Type.EmptyTypes).GetILGenerator();
+        var original = PatchProcessor.GetOriginalInstructions(draw, il).ToList();
+        var patched = ((IEnumerable<CodeInstruction>)transpiler!.Invoke(null, [original, il])!).ToList();
+
+        var hideIndex = patched.FindIndex(instruction =>
+            instruction.operand is MethodInfo method &&
+            method.Name == nameof(SelfHealthBarDrawPatch.ShouldHideOwnHealthBar) &&
+            method.DeclaringType == typeof(SelfHealthBarDrawPatch));
+
+        hideIndex.Should().BeGreaterThan(0, "the transpiler must inject the local-player skip inside Draw");
+        patched[hideIndex + 1].opcode.Should().Be(OpCodes.Brtrue);
     }
 
     [Fact]
@@ -97,11 +126,13 @@ public class LocalPlayerOverlayFilterTests
         il!.Length.Should().BeGreaterThan(32, $"{target.DeclaringType?.Name}.{target.Name} must stay above RyuJIT's 32B inline threshold");
     }
 
-    private static MethodBase SingleTarget(Type patchType)
-    {
-        var targets = (IEnumerable)AccessTools.Method(patchType, "TargetMethods")!.Invoke(null, null)!;
-        return targets.Cast<MethodBase>().Should().ContainSingle().Subject;
-    }
+    private static MethodBase SingleTarget(Type patchType) =>
+        TargetMethods(patchType).Should().ContainSingle().Subject;
+
+    private static MethodBase[] TargetMethods(Type patchType) =>
+        ((IEnumerable)AccessTools.Method(patchType, "TargetMethods")!.Invoke(null, null)!)
+            .Cast<MethodBase>()
+            .ToArray();
 }
 
 /// <summary>
