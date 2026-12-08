@@ -23,6 +23,13 @@ namespace RobustoClient.Tests.Patches;
 /// </summary>
 public class LocalPlayerOverlayFilterTests
 {
+    static LocalPlayerOverlayFilterTests()
+    {
+        // Load upstream assemblies before by-name lookups run, regardless of xUnit test scheduling order.
+        Assembly.Load("Content.Client");
+        Assembly.Load("Robust.Client");
+    }
+
     [Fact]
     public void HealthBarPatchTarget_Resolves()
     {
