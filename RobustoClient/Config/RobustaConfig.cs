@@ -206,13 +206,18 @@ public static partial class RobustaConfig
         public Dictionary<PickupCategory, PickupCategorySettings> Categories { get; set; } = DefaultCategories();
 
         public PickupCategorySettings For(PickupCategory category) =>
-            Categories.TryGetValue(category, out var settings) ? settings : PickupCategorySettings.DefaultFor(category);
+            Categories.TryGetValue(category, out var settings) && settings != null
+                ? settings
+                : PickupCategorySettings.DefaultFor(category);
 
         internal void EnsureDefaults()
         {
             Categories ??= new();
             foreach (var category in Enum.GetValues<PickupCategory>())
-                Categories.TryAdd(category, PickupCategorySettings.DefaultFor(category));
+            {
+                if (!Categories.TryGetValue(category, out var existing) || existing == null)
+                    Categories[category] = PickupCategorySettings.DefaultFor(category);
+            }
         }
 
         private static Dictionary<PickupCategory, PickupCategorySettings> DefaultCategories()

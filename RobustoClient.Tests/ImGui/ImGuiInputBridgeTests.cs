@@ -285,4 +285,33 @@ public unsafe class ImGuiInputBridgeTests : IDisposable
         // Render() would abort on an unbalanced font stack.
         Hexa.NET.ImGui.ImGui.Render();
     }
+
+    [Fact]
+    public void QuickFeedbackToast_DoesNotCountAsInteractiveWindowOrHideMenuReopenEdge()
+    {
+        SetupHeadlessImGuiContext();
+        CloseAllWindows();
+        QuickFeedback.Clear();
+
+        try
+        {
+            QuickFeedback.Toggle("Auto Pickup", true);
+
+            QuickFeedback.HasContent.Should().BeTrue();
+            RobustaImGuiManager.AnyWindowVisible.Should().BeFalse("passive toast strips must not intercept game input");
+
+            ImGuiInputBridge.OnWindowVisibilityChanged(false);
+            ImGuiInputBridge.ConsumeVisibilityEdge();
+
+            RobustaImGuiManager.CheatMenu.IsOpen = true;
+            RobustaImGuiManager.AnyWindowVisible.Should().BeTrue();
+            ImGuiInputBridge.OnWindowVisibilityChanged(true);
+            ImGuiInputBridge.JustBecameVisible.Should().BeTrue("a fading toast must not swallow the menu reopen transition");
+        }
+        finally
+        {
+            QuickFeedback.Clear();
+            CloseAllWindows();
+        }
+    }
 }

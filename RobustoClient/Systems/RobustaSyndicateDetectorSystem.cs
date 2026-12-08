@@ -28,10 +28,6 @@ using Content.Shared.Implants.Components;
 using Content.Shared.Inventory;
 using Content.Shared.NPC.Components;
 using Content.Shared.NPC.Prototypes;
-using Content.Shared.Ninja.Components;
-using Content.Shared.NukeOps;
-using Content.Shared.Revolutionary.Components;
-using Content.Shared.Zombies;
 using RobustoClient.Reflection;
 using RobustoClient.Systems.PlayerState;
 
@@ -376,10 +372,7 @@ public sealed class RobustaSyndicateDetectorSystem : EntitySystem
 
 #region Classification
 
-    /// <summary>
-    /// Eventually this will be a lot more robust for multiple forks, with maybe even auto classification instead of
-    /// hard coded HasComponents for detection.
-    /// </summary>
+    /// <summary>Identifies the antagonist role for <paramref name="uid"/> from replicated components.</summary>
     private AntagonistKind? ClassifyAntagonist(EntityUid uid, out bool hedged)
     {
         hedged = false;

@@ -498,6 +498,35 @@ public class RobustaConfigSaveTests : IDisposable
             ResetDirty();
         }
     }
+
+    [Fact]
+    public void Load_WithNullAutoPickupCategory_RestoresCategoryDefaultInsteadOfReturningNull()
+    {
+        var originalAutoPickup = RobustaConfig.AutoPickup;
+        try
+        {
+            var dir = Path.GetDirectoryName(_tempConfigPath)!;
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(_tempConfigPath, """
+                {
+                  "AutoPickup": {
+                    "Categories": {
+                      "Guns": null
+                    }
+                  }
+                }
+                """);
+
+            RobustaConfig.Load();
+
+            RobustaConfig.AutoPickup.For(PickupCategory.Guns).Should().NotBeNull();
+        }
+        finally
+        {
+            RobustaConfig.AutoPickup = originalAutoPickup;
+            ResetDirty();
+        }
+    }
 }
 
 

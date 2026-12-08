@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Content.Shared.GameTicking;
 using Content.Shared.Hands;
 using Content.Shared.Hands.Components;
 using Content.Shared.Hands.EntitySystems;
@@ -106,6 +107,7 @@ public sealed partial class RobustaAutoPickupSystem : EntitySystem
         base.Initialize();
         SubscribeLocalEvent<HandsComponent, DidUnequipHandEvent>(OnHandEmptied);
         SubscribeLocalEvent<HandsComponent, DidEquipHandEvent>(OnHandFilled);
+        SubscribeNetworkEvent<RoundRestartCleanupEvent>(_ => Reset());
     }
 
     public override void FrameUpdate(float frameTime)
@@ -373,17 +375,9 @@ public sealed partial class RobustaAutoPickupSystem : EntitySystem
             return;
         }
 
-        if (_stowStep < StowSlots.Length)
-        {
-            var slot = StowSlots[_stowStep++];
-
-            // Equips into an empty slot, or hands the item to the storage already worn there.
-            RaisePredictiveEvent(new UseSlotNetworkMessage(slot));
+        if (TryStowOrDrop(local, item))
             return;
-        }
 
-        SendInput(local, ContentKeyFunctions.Drop);
-        _selfDropped[item] = _timing.CurTime + TimeSpan.FromSeconds(2);
         EndGrab(immediate: true);
     }
 
@@ -469,20 +463,31 @@ public sealed partial class RobustaAutoPickupSystem : EntitySystem
         EndGrab(immediate: true);
     }
 
-    // Walks the stow slots and drops the item once every slot has refused it. True means a stow step was
-    // issued and the caller should try again next stage.
+    // Walks eligible stow slots (inserting into storage via ClickEntity so empty-hand latency cannot
+    // unequip worn gear, or equipping into empty slots) and drops the item once every slot fails.
     private bool TryStowOrDrop(EntityUid local, EntityUid item)
     {
-        if (_stowStep < StowSlots.Length)
+        while (_stowStep < StowSlots.Length)
         {
             var slot = StowSlots[_stowStep++];
+            if (!_inventory.TryGetSlotEntity(local, slot, out var existing))
+                continue;
 
-            // Equips into an empty slot, or hands the item to the storage already worn there.
-            RaisePredictiveEvent(new UseSlotNetworkMessage(slot));
-            return true;
+            if (existing == null)
+            {
+                RaisePredictiveEvent(new UseSlotNetworkMessage(slot));
+                return true;
+            }
+
+            if (HasComp<StorageComponent>(existing.Value))
+            {
+                _itemUtil.ClickEntity(local, existing.Value);
+                return true;
+            }
         }
 
-        _selfDropped[item] = _timing.CurTime + TimeSpan.FromSeconds(2);
+        // Record before SendInput because Drop synchronously fires DidUnequipHandEvent -> OnHandEmptied.
+        _selfDropped[item] = _timing.CurTime + HeldExclusion;
         SendInput(local, ContentKeyFunctions.Drop);
         return false;
     }
@@ -516,10 +521,18 @@ public sealed partial class RobustaAutoPickupSystem : EntitySystem
         _displaceThenGrab = null;
         _displaceAttempted = false;
         _nextSwapAt = TimeSpan.Zero;
+        _nextPickupAt = TimeSpan.Zero;
+        _nextScanAt = TimeSpan.Zero;
+        _nextLockedRefreshAt = TimeSpan.Zero;
         _lastPickupAt = TimeSpan.MinValue;
         _firstPickupSeenAt = null;
         _scanRan = false;
         _carried.Clear();
+        _carriedUids.Clear();
+        _lockedScanUids.Clear();
+        _scanSeen.Clear();
+        _sources.Clear();
+        _expired.Clear();
         _lockedPlayer = null;
         _lockedItems.Clear();
         _heldItems.Clear();

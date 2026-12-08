@@ -28,6 +28,10 @@ public sealed partial class RobustaAutoPickupSystem
     private readonly Dictionary<EntityUid, TimeSpan> _lockedItems = new();
 
     private readonly Dictionary<EntityUid, TimeSpan> _heldItems = new();
+    private readonly List<EntityUid> _lockedScanUids = new();
+    private readonly HashSet<EntityUid> _scanSeen = new();
+    private readonly List<PickupSource> _sources = new(3);
+    private readonly List<EntityUid> _expired = new();
 
     private TimeSpan _nextLockedRefreshAt;
 
@@ -76,10 +80,11 @@ public sealed partial class RobustaAutoPickupSystem
 
     private void IndexLockedItems(EntityUid target)
     {
-        foreach (var entry in _inventoryViewer.GetFullInventory(target))
+        _inventoryViewer.CollectInventoryUids(target, _lockedScanUids, _scanSeen);
+        foreach (var uid in _lockedScanUids)
         {
-            if (Exists(entry.Uid))
-                _lockedItems[entry.Uid] = _timing.CurTime + LockGrace;
+            if (Exists(uid))
+                _lockedItems[uid] = _timing.CurTime + LockGrace;
         }
     }
     private bool TrySelectTarget(EntityUid local, out EntityUid target, out bool maySwap, out EntityUid? displace)
@@ -92,8 +97,8 @@ public sealed partial class RobustaAutoPickupSystem
 
         bool anyIgnoresLocked = settings.Locked && AnyCategoryIgnoresLocked();
 
-        foreach (var source in SourcesFor(
-                     settings.HeldItemPriority, settings.Locked, settings.HeldItem, anyIgnoresLocked))
+        FillSources(_sources, settings.HeldItemPriority, settings.Locked, settings.HeldItem, anyIgnoresLocked);
+        foreach (var source in _sources)
         {
             bool found;
             switch (source)
@@ -137,6 +142,18 @@ public sealed partial class RobustaAutoPickupSystem
         bool anyCategoryIgnoresLocked = false)
     {
         var sources = new List<PickupSource>(3);
+        FillSources(sources, heldItemPriority, locked, heldItem, anyCategoryIgnoresLocked);
+        return sources;
+    }
+
+    internal static void FillSources(
+        List<PickupSource> sources,
+        bool heldItemPriority,
+        bool locked,
+        bool heldItem,
+        bool anyCategoryIgnoresLocked = false)
+    {
+        sources.Clear();
 
         if (heldItemPriority)
             sources.Add(PickupSource.Held);
@@ -150,8 +167,6 @@ public sealed partial class RobustaAutoPickupSystem
 
         if (!locked || anyCategoryIgnoresLocked)
             sources.Add(PickupSource.Scanned);
-
-        return sources;
     }
 
     // The dictionary holds the longer exclusion window, so the shorter Held Item grace is applied here.
@@ -290,19 +305,16 @@ public sealed partial class RobustaAutoPickupSystem
         if (items.Count == 0)
             return;
 
-        List<EntityUid>? expired = null;
+        _expired.Clear();
         foreach (var (item, until) in items)
         {
             if (_timing.CurTime < until && Exists(item))
                 continue;
 
-            (expired ??= new List<EntityUid>()).Add(item);
+            _expired.Add(item);
         }
 
-        if (expired == null)
-            return;
-
-        foreach (var item in expired)
+        foreach (var item in _expired)
             items.Remove(item);
     }
 
@@ -327,6 +339,9 @@ public sealed partial class RobustaAutoPickupSystem
 
     private void OnHandFilled(EntityUid uid, HandsComponent hands, DidEquipHandEvent args)
     {
+        if (_player.LocalSession?.AttachedEntity != uid)
+            return;
+
         _heldItems.Remove(args.Equipped);
         _lockedItems.Remove(args.Equipped);
     }

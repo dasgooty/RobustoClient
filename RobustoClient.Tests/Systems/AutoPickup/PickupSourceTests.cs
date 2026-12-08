@@ -100,4 +100,18 @@ public class PickupSourceTests
             RobustaAutoPickupSystem.PickupSource.Held,
             RobustaAutoPickupSystem.PickupSource.Scanned);
     }
+
+    [Fact]
+    public void FillSources_ClearsReusedDestinationBufferAcrossCalls()
+    {
+        var buffer = new System.Collections.Generic.List<RobustaAutoPickupSystem.PickupSource>
+        {
+            RobustaAutoPickupSystem.PickupSource.Held,
+            RobustaAutoPickupSystem.PickupSource.Locked
+        };
+
+        RobustaAutoPickupSystem.FillSources(buffer, heldItemPriority: false, locked: false, heldItem: false);
+
+        buffer.Should().Equal(RobustaAutoPickupSystem.PickupSource.Scanned);
+    }
 }

@@ -32,8 +32,10 @@ public static unsafe class RobustaImGuiManager
 
     public static bool AnyWindowVisible =>
         CheatMenu.IsOpen || Radar.IsOpen || RadarInfo.IsOpen ||
-        InventoryViewer.IsOpen || AutoChem.IsOpen || RadialMenu.IsActive ||
-        QuickFeedback.HasContent;
+        InventoryViewer.IsOpen || AutoChem.IsOpen || RadialMenu.IsActive;
+
+    /// <summary>True when either an interactive window or a passive toast strip needs rendering.</summary>
+    private static bool HasRenderContent => AnyWindowVisible || QuickFeedback.HasContent;
 
     public static bool TryResolve<T>([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out T? instance) where T : class
     {
@@ -110,10 +112,12 @@ public static unsafe class RobustaImGuiManager
         RadialMenu.PollHold(inputMan, uiMan);
 
         bool anyVisible = AnyWindowVisible;
-        if (!anyVisible && !_wasAnyWindowVisible)
+        bool hasContent = HasRenderContent;
+        bool visibilityChanged = anyVisible != _wasAnyWindowVisible;
+        if (!hasContent && !visibilityChanged)
             return;
 
-        if (anyVisible != _wasAnyWindowVisible)
+        if (visibilityChanged)
         {
             _wasAnyWindowVisible = anyVisible;
             ImGuiInputBridge.OnWindowVisibilityChanged(anyVisible);
@@ -143,7 +147,7 @@ public static unsafe class RobustaImGuiManager
         }
 
         Render();
-        if (anyVisible)
+        if (hasContent)
             _renderer!.RenderDrawData(GetDrawData());
 
         // One-shot: only the first frame after reopening sees this as true.

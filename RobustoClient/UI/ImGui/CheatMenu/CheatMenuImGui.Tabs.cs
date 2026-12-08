@@ -14,17 +14,30 @@ public sealed partial class CheatMenuImGui
     private const string InstantStoreTooltip = "Instant store upon pickup?";
     private const string IgnoreLockedTooltip = "Ignore the Locked restriction for this category?";
 
+    private sealed record PickupCategoryRow(
+        PickupCategory Category,
+        string Label,
+        string? Tooltip,
+        string InstantId,
+        string IgnoreLockedId,
+        string MaxId)
+    {
+        public PickupCategoryRow(PickupCategory category, string label, string? tooltip)
+            : this(category, label, tooltip, $"##instant_{label}", $"##ignorelocked_{label}", $"##max_{label}")
+        { }
+    }
+
     // The labels are unique because RobustaImGuiWidgets.ToggleSwitch keys its animation on them.
-    private static readonly (PickupCategory Category, string Label, string? Tooltip)[] PickupCategoryRows =
+    private static readonly PickupCategoryRow[] PickupCategoryRows =
     [
-        (PickupCategory.Guns, "Guns", "Ranked by the damage of their base ammo."),
-        (PickupCategory.Melee, "Melee", "Only weapons at or above Minimum Melee."),
-        (PickupCategory.Ammo, "Ammo", "Only ammunition a gun you already carry can load. The max is per gun."),
-        (PickupCategory.Syndicate, "Syndicate Items", "Syndicate gear outside the gun and melee categories."),
-        (PickupCategory.Handcuffs, "Handcuffs", null),
-        (PickupCategory.Flash, "Flash", null),
-        (PickupCategory.Baton, "Baton", null),
-        (PickupCategory.Disabler, "Disabler", null)
+        new(PickupCategory.Guns, "Guns", "Ranked by the damage of their base ammo."),
+        new(PickupCategory.Melee, "Melee", "Only weapons at or above Minimum Melee."),
+        new(PickupCategory.Ammo, "Ammo", "Only ammunition a gun you already carry can load. The max is per gun."),
+        new(PickupCategory.Syndicate, "Syndicate Items", "Syndicate gear outside the gun and melee categories."),
+        new(PickupCategory.Handcuffs, "Handcuffs", null),
+        new(PickupCategory.Flash, "Flash", null),
+        new(PickupCategory.Baton, "Baton", null),
+        new(PickupCategory.Disabler, "Disabler", null)
     ];
 
     private void DrawCombatTab() => DrawCardStack(
@@ -246,17 +259,37 @@ public sealed partial class CheatMenuImGui
             MarkConfigDirty();
         }
 
-        AutoPickupToggle("Priority", settings.Priority, value => settings.Priority = value,
-            "Swaps what is in the hands for a better item. Tries the backpack, then the belt, then the pockets, then drops it.");
+        bool priority = settings.Priority;
+        if (RobustaImGuiWidgets.ToggleSwitch("Priority", ref priority,
+                "Swaps what is in the hands for a better item. Tries the backpack, then the belt, then the pockets, then drops it."))
+        {
+            settings.Priority = priority;
+            MarkConfigDirty();
+        }
 
-        AutoPickupToggle("Locked", settings.Locked, value => settings.Locked = value,
-            "Only the last locked player's items qualify, with a 5 second leniency after released.");
+        bool locked = settings.Locked;
+        if (RobustaImGuiWidgets.ToggleSwitch("Locked", ref locked,
+                "Only the last locked player's items qualify, with a 5 second leniency after released."))
+        {
+            settings.Locked = locked;
+            MarkConfigDirty();
+        }
 
-        AutoPickupToggle("Held Item", settings.HeldItem, value => settings.HeldItem = value,
-            "Re-grabs an item you just dropped.");
+        bool heldItem = settings.HeldItem;
+        if (RobustaImGuiWidgets.ToggleSwitch("Held Item", ref heldItem,
+                "Re-grabs an item you just dropped."))
+        {
+            settings.HeldItem = heldItem;
+            MarkConfigDirty();
+        }
 
-        AutoPickupToggle("Held Item Priority", settings.HeldItemPriority, value => settings.HeldItemPriority = value,
-            "Prefers your dropped item over anything else, ignoring Priority.");
+        bool heldItemPriority = settings.HeldItemPriority;
+        if (RobustaImGuiWidgets.ToggleSwitch("Held Item Priority", ref heldItemPriority,
+                "Prefers your dropped item over anything else, ignoring Priority."))
+        {
+            settings.HeldItemPriority = heldItemPriority;
+            MarkConfigDirty();
+        }
 
         Spacing();
 
@@ -293,11 +326,21 @@ public sealed partial class CheatMenuImGui
         if (!CollapsingHeader("ITEM CATEGORIES##AutoPickupCategories"))
             return;
 
-        AutoPickupToggle("Always Equip Best", settings.AlwaysEquipBest, value => settings.AlwaysEquipBest = value,
-            "At a category's max, swaps the weakest carried item for a better one instead of storing it.");
+        bool alwaysEquipBest = settings.AlwaysEquipBest;
+        if (RobustaImGuiWidgets.ToggleSwitch("Always Equip Best", ref alwaysEquipBest,
+                "At a category's max, swaps the weakest carried item for a better one instead of storing it."))
+        {
+            settings.AlwaysEquipBest = alwaysEquipBest;
+            MarkConfigDirty();
+        }
 
-        AutoPickupToggle("Ammo Priority", settings.AmmoPriority, value => settings.AmmoPriority = value,
-            "Only swaps to a better gun when enough ammo for it is in reach or carried. Also collects that ammo.");
+        bool ammoPriority = settings.AmmoPriority;
+        if (RobustaImGuiWidgets.ToggleSwitch("Ammo Priority", ref ammoPriority,
+                "Only swaps to a better gun when enough ammo for it is in reach or carried. Also collects that ammo."))
+        {
+            settings.AmmoPriority = ammoPriority;
+            MarkConfigDirty();
+        }
 
         if (settings.AmmoPriority)
         {
@@ -318,32 +361,32 @@ public sealed partial class CheatMenuImGui
         float spacing = RobustaImGuiTheme.Metrics.ItemInnerSpacingX;
         float trailingWidth = lineHeight * 2f + numberWidth + spacing * 3f;
 
-        foreach (var (category, label, tooltip) in PickupCategoryRows)
+        foreach (var row in PickupCategoryRows)
         {
-            var entry = settings.For(category);
+            var entry = settings.For(row.Category);
             bool categoryEnabled = entry.Enabled;
             bool store = entry.InstantStore;
             bool ignore = entry.IgnoreLocked;
             int cap = entry.Max;
 
             bool changed = RobustaImGuiWidgets.ToggleSwitch(
-                label,
+                row.Label,
                 ref categoryEnabled,
-                tooltip,
+                row.Tooltip,
                 trailingWidth: trailingWidth);
 
             SameLine(0f, spacing);
-            changed |= RobustaImGuiWidgets.SmallCheckbox($"##instant_{label}", ref store, InstantStoreTooltip);
+            changed |= RobustaImGuiWidgets.SmallCheckbox(row.InstantId, ref store, InstantStoreTooltip);
 
             SameLine(0f, spacing);
-            changed |= RobustaImGuiWidgets.SmallCheckbox($"##ignorelocked_{label}", ref ignore, IgnoreLockedTooltip);
+            changed |= RobustaImGuiWidgets.SmallCheckbox(row.IgnoreLockedId, ref ignore, IgnoreLockedTooltip);
 
             SameLine(0f, spacing);
             SetNextItemWidth(numberWidth);
 
             // A max of zero reads as inf.
             int before = cap;
-            DragInt($"##max_{label}", ref cap, 0.1f, 0, 99, cap == 0 ? "inf" : "%d");
+            DragInt(row.MaxId, ref cap, 0.1f, 0, 99, cap == 0 ? "inf" : "%d");
             cap = Math.Clamp(cap, 0, 99);
             changed |= cap != before;
 
@@ -358,16 +401,6 @@ public sealed partial class CheatMenuImGui
         }
 
         RobustaImGuiWidgets.MutedTextWrapped("0 = unlimited, ammo is per each equipped weapon.");
-    }
-    // The value is a property, so it cannot be passed by ref.
-    private void AutoPickupToggle(string label, bool current, Action<bool> apply, string? tooltip = null)
-    {
-        bool value = current;
-        if (!RobustaImGuiWidgets.ToggleSwitch(label, ref value, tooltip))
-            return;
-
-        apply(value);
-        MarkConfigDirty();
     }
 
     /// <summary>

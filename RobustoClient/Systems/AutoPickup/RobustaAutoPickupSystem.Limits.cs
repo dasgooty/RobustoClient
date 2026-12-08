@@ -21,7 +21,7 @@ internal readonly record struct CarriedTally(int Count, EntityUid Weakest, float
 public sealed partial class RobustaAutoPickupSystem
 {
     private readonly Dictionary<PickupCategory, CarriedTally> _carried = new();
-    private readonly HashSet<EntityUid> _ammoNearby = new();
+    private readonly List<EntityUid> _carriedUids = new();
     private TimeSpan _nextSwapAt;
     private const float SwapInterval = 1f;
 
@@ -117,28 +117,30 @@ public sealed partial class RobustaAutoPickupSystem
     private void TallyCarried(EntityUid local)
     {
         _carried.Clear();
+        _carriedUids.Clear();
 
         if (!AnyMaxSet())
             return;
 
-        foreach (var entry in _inventoryViewer.GetFullInventory(local))
+        _inventoryViewer.CollectInventoryUids(local, _carriedUids, _scanSeen);
+        foreach (var uid in _carriedUids)
         {
-            if (IsLoadedIntoGun(entry.Uid))
+            if (IsLoadedIntoGun(uid))
                 continue;
 
-            if (Categorize(entry.Uid) is not var (category, score))
+            if (Categorize(uid) is not var (category, score))
                 continue;
 
             if (_carried.TryGetValue(category, out var tally))
             {
                 if (score < tally.WeakestScore)
-                    tally = tally with { Weakest = entry.Uid, WeakestScore = score };
+                    tally = tally with { Weakest = uid, WeakestScore = score };
 
                 _carried[category] = tally with { Count = tally.Count + 1 };
             }
             else
             {
-                _carried[category] = new CarriedTally(1, entry.Uid, score);
+                _carried[category] = new CarriedTally(1, uid, score);
             }
         }
     }
@@ -183,26 +185,19 @@ public sealed partial class RobustaAutoPickupSystem
 
         int spare = 0;
 
-        if (_player.LocalSession?.AttachedEntity is { } local)
+        foreach (var item in _nearby)
         {
-            var origin = Transform(local).Coordinates;
-            _ammoNearby.Clear();
-            _lookup.GetEntitiesInRange(origin, PickupRange, _ammoNearby, LookupFlags.Uncontained);
+            if (item != gun && IsUsableAmmoFor(gun, item))
+                spare++;
+        }
 
-            foreach (var item in _ammoNearby)
-            {
-                if (item != gun && IsUsableAmmoFor(gun, item))
-                    spare++;
-            }
+        foreach (var uid in _carriedUids)
+        {
+            if (uid == gun || IsLoadedIntoGun(uid))
+                continue;
 
-            foreach (var entry in _inventoryViewer.GetFullInventory(local))
-            {
-                if (entry.Uid == gun || IsLoadedIntoGun(entry.Uid))
-                    continue;
-
-                if (IsUsableAmmoFor(gun, entry.Uid))
-                    spare++;
-            }
+            if (IsUsableAmmoFor(gun, uid))
+                spare++;
         }
 
         return AmmoUnits(ev.Capacity > 0 && ev.Count == ev.Capacity, spare);
