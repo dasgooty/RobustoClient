@@ -175,22 +175,36 @@ public class ForkDivergentMemberTests
                 method.Name == nameof(Reflect.FindTypeByName))
             .Should().BeTrue("OrganComponent must be resolved by simple name so a namespace move cannot break it");
 
+        var shouldCollectItem = typeof(RobustaInventoryViewerSystem)
+            .GetMethod("ShouldCollectItem", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        shouldCollectItem.Should().NotBeNull();
+
+        PatchProcessor.GetOriginalInstructions(shouldCollectItem!)
+            .Any(instruction =>
+                instruction.operand is FieldInfo info &&
+                info == field)
+            .Should().BeTrue("ShouldCollectItem must filter organs through OrganComponentType");
+
         // The type can appear either as a Type operand or as a generic argument, so both are checked.
-        var addItem = typeof(RobustaInventoryViewerSystem)
-            .GetMethod("AddItem", BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (var methodName in new[] { "ShouldCollectItem", "AddItem" })
+        {
+            var method = typeof(RobustaInventoryViewerSystem)
+                .GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
 
-        addItem.Should().NotBeNull();
+            method.Should().NotBeNull();
 
-        var instructions = PatchProcessor.GetOriginalInstructions(addItem!).ToList();
+            var instructions = PatchProcessor.GetOriginalInstructions(method!).ToList();
 
-        instructions.Any(instruction => instruction.operand is Type type && type.Name == "OrganComponent")
-            .Should().BeFalse("a typeof(OrganComponent) throws TypeLoadException on a fork that moved the namespace");
+            instructions.Any(instruction => instruction.operand is Type type && type.Name == "OrganComponent")
+                .Should().BeFalse("a typeof(OrganComponent) throws TypeLoadException on a fork that moved the namespace");
 
-        instructions.Any(instruction =>
-                instruction.operand is MethodInfo method &&
-                method.IsGenericMethod &&
-                method.GetGenericArguments().Any(arg => arg.Name == "OrganComponent"))
-            .Should().BeFalse("a HasComp<OrganComponent> bakes in the namespace and throws TypeLoadException on Goob");
+            instructions.Any(instruction =>
+                    instruction.operand is MethodInfo call &&
+                    call.IsGenericMethod &&
+                    call.GetGenericArguments().Any(arg => arg.Name == "OrganComponent"))
+                .Should().BeFalse("a HasComp<OrganComponent> bakes in the namespace and throws TypeLoadException on Goob");
+        }
     }
 }
 

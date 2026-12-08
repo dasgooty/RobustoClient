@@ -10,95 +10,30 @@ namespace RobustoClient.Tests.Systems.AutoPickup;
 /// </summary>
 public class PickupSourceTests
 {
-    [Fact]
-    public void Locked_IsExclusive_SoTheGeneralScanIsNotAFallback()
+    [Theory]
+    // Locked without an opting-out category excludes Scanned so it never falls back to floor loot.
+    [InlineData(false, true, false, false, new[] { "Locked" })]
+    // A category that ignores Locked must still reach the floor scan.
+    [InlineData(false, true, false, true, new[] { "Locked", "Scanned" })]
+    // Held Item is the local player's own drop, so Locked keeps it after Locked.
+    [InlineData(false, true, true, false, new[] { "Locked", "Held" })]
+    // Held Item Priority puts Held first and is not added twice when Held Item is also on.
+    [InlineData(true, false, false, false, new[] { "Held", "Scanned" })]
+    [InlineData(true, false, true, false, new[] { "Held", "Scanned" })]
+    [InlineData(true, true, true, true, new[] { "Held", "Locked", "Scanned" })]
+    // With nothing special enabled, only the general scan runs.
+    [InlineData(false, false, false, false, new[] { "Scanned" })]
+    public void SourcesFor_OrdersEnabledSourcesCorrectly(
+        bool heldItemPriority,
+        bool locked,
+        bool heldItem,
+        bool anyCategoryIgnoresLocked,
+        string[] expected)
     {
-        // The bug this pins: with Locked on and nothing locked, the general scan used to run anyway and
-        // grabbed whatever was on the floor.
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: false, locked: true, heldItem: false);
-
-        sources.Should().Equal(RobustaAutoPickupSystem.PickupSource.Locked);
-        sources.Should().NotContain(RobustaAutoPickupSystem.PickupSource.Scanned);
-    }
-
-    [Fact]
-    public void Locked_WithACategoryOptingOut_StillScans()
-    {
-        // A category that ignores Locked has to be reachable from the floor, or the checkbox does
-        // nothing. The scan admits only those categories, which TrySelectScanned enforces.
         var sources = RobustaAutoPickupSystem.SourcesFor(
-            heldItemPriority: false, locked: true, heldItem: false, anyCategoryIgnoresLocked: true);
+            heldItemPriority, locked, heldItem, anyCategoryIgnoresLocked);
 
-        sources.Should().Equal(
-            RobustaAutoPickupSystem.PickupSource.Locked,
-            RobustaAutoPickupSystem.PickupSource.Scanned);
-    }
-
-    [Fact]
-    public void Locked_StillAllowsHeldItem()
-    {
-        // Held Item is the local player's own drop, which is not the locked player's gear, so it stays.
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: false, locked: true, heldItem: true);
-
-        sources.Should().Equal(
-            RobustaAutoPickupSystem.PickupSource.Locked,
-            RobustaAutoPickupSystem.PickupSource.Held);
-    }
-
-    [Fact]
-    public void HeldItemPriority_ComesFirst()
-    {
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: true, locked: false, heldItem: false);
-
-        sources.Should().Equal(
-            RobustaAutoPickupSystem.PickupSource.Held,
-            RobustaAutoPickupSystem.PickupSource.Scanned);
-    }
-
-    [Fact]
-    public void HeldItemPriority_IsNotAddedTwiceWhenHeldItemIsAlsoOn()
-    {
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: true, locked: false, heldItem: true);
-
-        sources.Count(s => s == RobustaAutoPickupSystem.PickupSource.Held).Should().Be(1);
-    }
-
-    [Fact]
-    public void HeldItem_WithoutPriority_ComesAfterLocked()
-    {
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: false, locked: true, heldItem: true);
-
-        sources[0].Should().Be(RobustaAutoPickupSystem.PickupSource.Locked);
-        sources[1].Should().Be(RobustaAutoPickupSystem.PickupSource.Held);
-    }
-
-    [Fact]
-    public void HeldItemOff_LeavesTheGeneralScanAsTheOnlySource()
-    {
-        // The general scan is what re-grabbed a dropped gun, so it has to be the only source here and
-        // the scan itself must skip the local player's own drops.
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: false, locked: false, heldItem: false);
-
-        sources.Should().Equal(RobustaAutoPickupSystem.PickupSource.Scanned);
-        sources.Should().NotContain(RobustaAutoPickupSystem.PickupSource.Held);
-    }
-
-    [Fact]
-    public void NothingSpecialOn_ScansOnly()
-    {
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: false, locked: false, heldItem: false);
-
-        sources.Should().Equal(RobustaAutoPickupSystem.PickupSource.Scanned);
-    }
-
-    [Fact]
-    public void EverythingOn_OrdersHeldThenLockedThenScan()
-    {
-        var sources = RobustaAutoPickupSystem.SourcesFor(heldItemPriority: true, locked: false, heldItem: true);
-
-        sources.Should().Equal(
-            RobustaAutoPickupSystem.PickupSource.Held,
-            RobustaAutoPickupSystem.PickupSource.Scanned);
+        sources.Select(s => s.ToString()).Should().Equal(expected);
     }
 
     [Fact]

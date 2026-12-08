@@ -1,3 +1,4 @@
+using System;
 using FluentAssertions;
 using RobustoClient.Systems.AutoPickup;
 using Xunit;
@@ -10,103 +11,50 @@ namespace RobustoClient.Tests.Systems.AutoPickup;
 /// </summary>
 public class PickupLimitTests
 {
-    [Fact]
-    public void UnderTheCap_AllowsTheItem()
+    [Theory]
+    [InlineData(0, 1, false, false, "Allow")] // Under the cap
+    [InlineData(40, 0, false, false, "Allow")] // Zero max is unlimited (default config)
+    [InlineData(1, 1, false, true, "Skip")] // At the cap without Always Equip Best
+    [InlineData(1, 1, true, true, "Swap")] // At the cap with Always Equip Best and a better item
+    [InlineData(1, 1, true, false, "Skip")] // At the cap with a worse item must not churn
+    [InlineData(2, 1, true, true, "Skip")] // Over the cap never swaps (avoids infinite loop)
+    public void Decide_ReturnsExpectedVerdict(
+        int carried,
+        int max,
+        bool alwaysEquipBest,
+        bool candidateBeatsWorst,
+        string expected)
     {
-        RobustaAutoPickupSystem.Decide(carried: 0, max: 1, alwaysEquipBest: false, candidateBeatsWorst: false)
-            .Should().Be(PickupVerdict.Allow);
+        RobustaAutoPickupSystem.Decide(carried, max, alwaysEquipBest, candidateBeatsWorst)
+            .Should().Be(Enum.Parse<PickupVerdict>(expected));
     }
 
-    [Fact]
-    public void ZeroMax_IsUnlimited()
+    [Theory]
+    [InlineData(3, 2, 6)] // Scales with gun count
+    [InlineData(0, 2, 0)] // Zero per-gun cap is unlimited
+    [InlineData(3, 0, 3)] // With no gun yet, still allows one gun's worth
+    public void AmmoAllowance_ReturnsExpectedLimit(int maxPerGun, int gunCount, int expected)
     {
-        // The default config: every category unlimited, so nothing is ever refused.
-        RobustaAutoPickupSystem.Decide(carried: 40, max: 0, alwaysEquipBest: false, candidateBeatsWorst: false)
-            .Should().Be(PickupVerdict.Allow);
+        RobustaAutoPickupSystem.AmmoAllowance(maxPerGun, gunCount).Should().Be(expected);
     }
 
-    [Fact]
-    public void AtTheCap_WithoutAlwaysEquipBest_Skips()
+    [Theory]
+    [InlineData(true, 0, 1)] // Full magazine in gun counts as 1
+    [InlineData(false, 0, 0)] // Empty gun counts as 0
+    [InlineData(true, 2, 3)] // Adds spares to loaded magazine
+    public void AmmoUnits_CountsLoadedMagazineAndSpares(bool gunFullyLoaded, int spare, int expected)
     {
-        // The reported case: one gun carried, max one, so a second gun is left on the floor.
-        RobustaAutoPickupSystem.Decide(carried: 1, max: 1, alwaysEquipBest: false, candidateBeatsWorst: true)
-            .Should().Be(PickupVerdict.Skip);
+        RobustaAutoPickupSystem.AmmoUnits(gunFullyLoaded, spare).Should().Be(expected);
     }
 
-    [Fact]
-    public void AtTheCap_WithAlwaysEquipBest_AndABetterItem_Swaps()
+    [Theory]
+    [InlineData(1, 1, true)]
+    [InlineData(0, 1, false)]
+    [InlineData(2, 3, false)]
+    [InlineData(0, 0, true)] // Zero minimum asks for nothing
+    public void HasEnoughAmmo_ChecksThreshold(int units, int minimum, bool expected)
     {
-        RobustaAutoPickupSystem.Decide(carried: 1, max: 1, alwaysEquipBest: true, candidateBeatsWorst: true)
-            .Should().Be(PickupVerdict.Swap);
-    }
-
-    [Fact]
-    public void AtTheCap_WithAlwaysEquipBest_AndAWorseItem_Skips()
-    {
-        // Always Equip Best must not churn: a worse gun never displaces the one already carried.
-        RobustaAutoPickupSystem.Decide(carried: 1, max: 1, alwaysEquipBest: true, candidateBeatsWorst: false)
-            .Should().Be(PickupVerdict.Skip);
-    }
-
-    [Fact]
-    public void OverTheCap_NeverSwaps()
-    {
-        // A swap stores the item it displaces, so the count does not fall. Swapping again from over the
-        // cap accumulated one extra item per scan and looped forever.
-        RobustaAutoPickupSystem.Decide(carried: 2, max: 1, alwaysEquipBest: true, candidateBeatsWorst: true)
-            .Should().Be(PickupVerdict.Skip);
-    }
-
-    [Fact]
-    public void AmmoAllowance_ScalesWithTheGunCount()
-    {
-        // Two guns at a max of three magazines each allow six.
-        RobustaAutoPickupSystem.AmmoAllowance(maxPerGun: 3, gunCount: 2).Should().Be(6);
-    }
-
-    [Fact]
-    public void AmmoAllowance_ZeroIsUnlimited()
-    {
-        RobustaAutoPickupSystem.AmmoAllowance(maxPerGun: 0, gunCount: 2).Should().Be(0);
-    }
-
-    [Fact]
-    public void AmmoAllowance_WithNoGun_StillAllowsOneGunsWorth()
-    {
-        // Otherwise the allowance would collapse to zero and block the first magazine of a new gun.
-        RobustaAutoPickupSystem.AmmoAllowance(maxPerGun: 3, gunCount: 0).Should().Be(3);
-    }
-
-    [Fact]
-    public void AmmoUnits_CountsAFullMagazineInTheGun()
-    {
-        RobustaAutoPickupSystem.AmmoUnits(gunFullyLoaded: true, spare: 0).Should().Be(1);
-    }
-
-    [Fact]
-    public void AmmoUnits_DoesNotCountAnEmptyGun()
-    {
-        RobustaAutoPickupSystem.AmmoUnits(gunFullyLoaded: false, spare: 0).Should().Be(0);
-    }
-
-    [Fact]
-    public void AmmoUnits_AddsSparesToTheLoadedMagazine()
-    {
-        RobustaAutoPickupSystem.AmmoUnits(gunFullyLoaded: true, spare: 2).Should().Be(3);
-    }
-
-    [Fact]
-    public void HasEnoughAmmo_MeetsTheThreshold()
-    {
-        RobustaAutoPickupSystem.HasEnoughAmmo(units: 1, minimum: 1).Should().BeTrue();
-        RobustaAutoPickupSystem.HasEnoughAmmo(units: 0, minimum: 1).Should().BeFalse();
-        RobustaAutoPickupSystem.HasEnoughAmmo(units: 2, minimum: 3).Should().BeFalse();
-    }
-
-    [Fact]
-    public void HasEnoughAmmo_ZeroAsksForNothing()
-    {
-        RobustaAutoPickupSystem.HasEnoughAmmo(units: 0, minimum: 0).Should().BeTrue();
+        RobustaAutoPickupSystem.HasEnoughAmmo(units, minimum).Should().Be(expected);
     }
 
     [Fact]
@@ -117,42 +65,22 @@ public class PickupLimitTests
         RobustaAutoPickupSystem.Beats(candidate: 30f, worst: 20f).Should().BeTrue();
     }
 
-    [Fact]
-    public void JitteredInterval_SpreadsSymmetricallyAroundTheBase()
+    [Theory]
+    // Spreads symmetrically inside the clamp (0 = low, 0.5 = base, 1 = high), zero noise returns base, and extremes clamp.
+    [InlineData(0.5f, 0.1f, 0f, 0.4f)]
+    [InlineData(0.5f, 0.1f, 0.5f, 0.5f)]
+    [InlineData(0.5f, 0.1f, 1f, 0.6f)]
+    [InlineData(0.15f, 0f, 0.37f, 0.15f)]
+    [InlineData(0.15f, 1f, 0f, RobustaAutoPickupSystem.MinInterval)]
+    [InlineData(2f, 1f, 1f, RobustaAutoPickupSystem.MaxInterval)]
+    public void JitteredInterval_AppliesNoiseAndClampsToSliderBounds(
+        float interval,
+        float noise,
+        float roll,
+        float expected)
     {
-        // A roll of 0 is the low end, 0.5 is the base itself, and 1 is the high end. The base is chosen
-        // so the whole spread sits inside the clamp, which is what makes the symmetry observable.
-        RobustaAutoPickupSystem.JitteredInterval(interval: 0.5f, noise: 0.1f, roll: 0f)
-            .Should().BeApproximately(0.4f, 0.0001f);
-
-        RobustaAutoPickupSystem.JitteredInterval(interval: 0.5f, noise: 0.1f, roll: 0.5f)
-            .Should().BeApproximately(0.5f, 0.0001f);
-
-        RobustaAutoPickupSystem.JitteredInterval(interval: 0.5f, noise: 0.1f, roll: 1f)
-            .Should().BeApproximately(0.6f, 0.0001f);
-    }
-
-    [Fact]
-    public void JitteredInterval_ZeroNoise_IsTheBaseInterval()
-    {
-        RobustaAutoPickupSystem.JitteredInterval(interval: 0.15f, noise: 0f, roll: 0.37f)
-            .Should().BeApproximately(0.15f, 0.0001f);
-    }
-
-    [Fact]
-    public void JitteredInterval_NeverDropsBelowTheFloor()
-    {
-        // Noise wider than the base would otherwise produce an interval under the server's budget.
-        RobustaAutoPickupSystem.JitteredInterval(interval: 0.15f, noise: 1f, roll: 0f)
-            .Should().Be(RobustaAutoPickupSystem.MinInterval);
-    }
-
-    [Fact]
-    public void JitteredInterval_NeverRisesAboveTheCeiling()
-    {
-        // The other end of the same clamp: noise must not push the wait past the slider's maximum.
-        RobustaAutoPickupSystem.JitteredInterval(interval: 2f, noise: 1f, roll: 1f)
-            .Should().Be(RobustaAutoPickupSystem.MaxInterval);
+        RobustaAutoPickupSystem.JitteredInterval(interval, noise, roll)
+            .Should().BeApproximately(expected, 0.0001f);
     }
 
     [Fact]
@@ -174,39 +102,20 @@ public class PickupLimitTests
         }
     }
 
-    [Fact]
-    public void IsFirstPickupOfBurst_TrueWhenNothingPickedUpYet()
+    [Theory]
+    [InlineData(null, 10d, 3f, true)] // Very first pickup of a session starts a burst
+    [InlineData(10d, 12d, 3f, false)] // Inside the gap is the same burst
+    [InlineData(10d, 14d, 3f, true)] // Once the gap has passed, a new burst begins
+    [InlineData(10d, 13d, 3f, false)] // Exactly at the gap stays in the same burst
+    public void IsFirstPickupOfBurst_RespectsQuietGap(
+        double? lastPickupSeconds,
+        double nowSeconds,
+        float gap,
+        bool expected)
     {
-        // The very first pickup of a session is always the first of its burst.
-        RobustaAutoPickupSystem.IsFirstPickupOfBurst(
-                lastPickupAt: TimeSpan.MinValue, now: TimeSpan.FromSeconds(10), gap: 3f)
-            .Should().BeTrue();
-    }
+        var lastPickupAt = lastPickupSeconds is double s ? TimeSpan.FromSeconds(s) : TimeSpan.MinValue;
 
-    [Fact]
-    public void IsFirstPickupOfBurst_FalseInsideTheGap()
-    {
-        // A pile of items picked up in quick succession is one burst, so only the first waits.
-        RobustaAutoPickupSystem.IsFirstPickupOfBurst(
-                lastPickupAt: TimeSpan.FromSeconds(10), now: TimeSpan.FromSeconds(12), gap: 3f)
-            .Should().BeFalse();
-    }
-
-    [Fact]
-    public void IsFirstPickupOfBurst_TrueOnceTheGapHasPassed()
-    {
-        // Three seconds of quiet starts a new burst, which is the reported bug: this used to be
-        // treated as a follow-up because the flag was re-armed after every grab.
-        RobustaAutoPickupSystem.IsFirstPickupOfBurst(
-                lastPickupAt: TimeSpan.FromSeconds(10), now: TimeSpan.FromSeconds(14), gap: 3f)
-            .Should().BeTrue();
-    }
-
-    [Fact]
-    public void IsFirstPickupOfBurst_ExactlyAtTheGap_IsStillTheSameBurst()
-    {
-        RobustaAutoPickupSystem.IsFirstPickupOfBurst(
-                lastPickupAt: TimeSpan.FromSeconds(10), now: TimeSpan.FromSeconds(13), gap: 3f)
-            .Should().BeFalse();
+        RobustaAutoPickupSystem.IsFirstPickupOfBurst(lastPickupAt, TimeSpan.FromSeconds(nowSeconds), gap)
+            .Should().Be(expected);
     }
 }
