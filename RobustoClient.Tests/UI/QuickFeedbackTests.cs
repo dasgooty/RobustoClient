@@ -20,10 +20,19 @@ namespace RobustoClient.Tests.UI;
 public class QuickFeedbackTests : IDisposable
 {
     private static readonly Vector4 White = new(1f, 1f, 1f, 1f);
+    private readonly bool _originalEnabled = RobustaConfig.QuickFeedbackEnabled;
 
-    public QuickFeedbackTests() => QuickFeedback.Clear();
+    public QuickFeedbackTests()
+    {
+        RobustaConfig.QuickFeedbackEnabled = true;
+        QuickFeedback.Clear();
+    }
 
-    public void Dispose() => QuickFeedback.Clear();
+    public void Dispose()
+    {
+        QuickFeedback.Clear();
+        RobustaConfig.QuickFeedbackEnabled = _originalEnabled;
+    }
 
     [Fact]
     public void FadeAlpha_RampsUpHoldsThenRampsDown()
@@ -96,5 +105,28 @@ public class QuickFeedbackTests : IDisposable
         QuickFeedback.Count.Should().Be(10);
         QuickFeedback.TextAt(0).Should().Be("message 10");
         QuickFeedback.TextAt(9).Should().Be("message 19");
+    }
+
+    [Fact]
+    public void CreateText_WhenDisabled_AddsNothing()
+    {
+        RobustaConfig.QuickFeedbackEnabled = false;
+
+        QuickFeedback.CreateText("hello", White);
+        QuickFeedback.Toggle("ESP", true);
+
+        QuickFeedback.Count.Should().Be(0);
+        QuickFeedback.HasContent.Should().BeFalse();
+    }
+
+    [Fact]
+    public void HasContent_WhenDisabledWithBufferedEntries_IsFalse()
+    {
+        QuickFeedback.CreateText("hello", White);
+        QuickFeedback.HasContent.Should().BeTrue();
+
+        RobustaConfig.QuickFeedbackEnabled = false;
+
+        QuickFeedback.HasContent.Should().BeFalse();
     }
 }

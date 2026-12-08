@@ -110,6 +110,7 @@ public static partial class RobustaConfig
     public static bool FOVDisable = true;
     public static bool DisableVisualOverlays = false;
     public static bool ShowOwnStatusIcons = false;
+    public static bool QuickFeedbackEnabled = true;
 
     public static bool FullbrightEnabled = false;
 

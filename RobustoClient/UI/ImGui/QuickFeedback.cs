@@ -36,11 +36,11 @@ public static class QuickFeedback
     private static readonly List<Entry> Entries = new();
 
     // The frame loop skips rendering entirely when false.
-    public static bool HasContent => Entries.Count > 0;
+    public static bool HasContent => RobustaConfig.QuickFeedbackEnabled && Entries.Count > 0;
 
     public static void CreateText(string text, Vector4 color, float time = DefaultLifetime)
     {
-        if (string.IsNullOrEmpty(text))
+        if (!RobustaConfig.QuickFeedbackEnabled || string.IsNullOrEmpty(text))
             return;
 
         Entries.Add(new Entry

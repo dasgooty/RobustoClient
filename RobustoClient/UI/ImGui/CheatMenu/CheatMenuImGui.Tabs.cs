@@ -115,6 +115,19 @@ public sealed partial class CheatMenuImGui
             {
                 MarkConfigDirty();
             }
+
+            if (RobustaImGuiWidgets.ToggleSwitch(
+                    "Quick Feedback",
+                    ref RobustaConfig.QuickFeedbackEnabled,
+                    "Shows transient HUD indicators when features are toggled."))
+            {
+                if (RobustaConfig.QuickFeedbackEnabled)
+                    QuickFeedback.Toggle("Quick Feedback", true);
+                else
+                    QuickFeedback.Clear();
+
+                MarkConfigDirty();
+            }
         }),
 
         new WidgetCard("##VisualsEsp", "ESP", DrawEspCard),
