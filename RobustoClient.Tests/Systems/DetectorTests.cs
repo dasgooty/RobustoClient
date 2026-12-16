@@ -162,17 +162,30 @@ public class DetectorTests
 
         var currentStateField = typeof(MobStateComponent).GetField("CurrentState");
         currentStateField.Should().NotBeNull();
+        var colorHexMethods = typeof(Robust.Shared.Maths.Color)
+            .GetMethods(BindingFlags.Static | BindingFlags.Public)
+            .Where(m => m.Name is "TryFromHex" or "FromHex")
+            .ToArray();
+        colorHexMethods.Should().NotBeEmpty();
+
         var modMethods = typeof(RobustaAimSystem).Assembly
             .GetTypes()
             .Where(t => !t.ContainsGenericParameters)
             .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-            .Where(m => m.GetMethodBody() != null && !m.ContainsGenericParameters);
+            .Where(m => m.GetMethodBody() != null && !m.ContainsGenericParameters)
+            .ToArray();
 
         var fieldReaders = modMethods
             .Where(m => PatchProcessor.ReadMethodBody(m).Any(il => ReferenceEquals(il.Value, currentStateField)))
             .Select(m => $"{m.DeclaringType?.Name}.{m.Name}");
 
         fieldReaders.Should().BeEmpty();
+
+        var colorHexCallers = modMethods
+            .Where(m => PatchProcessor.ReadMethodBody(m).Any(il => il.Value is MethodInfo mi && colorHexMethods.Contains(mi)))
+            .Select(m => $"{m.DeclaringType?.Name}.{m.Name}");
+
+        colorHexCallers.Should().BeEmpty("Color.TryFromHex/FromHex switched to ReadOnlySpan<char> across RobustToolbox versions");
     }
 
     [Fact]
@@ -192,6 +205,33 @@ public class DetectorTests
 
         RobustaSyndicateDetectorSystem.StationRecordsComponentName
             .Should().Be(Registered(nameof(StationRecordsComponent)));
+
+        // The antagonist markers. ClassifyAntagonist resolves every one of them by name, so a
+        // constant that drifts from the registration name silently disables that verdict on every
+        // build, and a typed lookup there would take the whole chain down instead.
+        RobustaSyndicateDetectorSystem.NukeOperativeComponentName
+            .Should().Be(Registered("NukeOperativeComponent"));
+
+        RobustaSyndicateDetectorSystem.SpaceNinjaComponentName
+            .Should().Be(Registered("SpaceNinjaComponent"));
+
+        RobustaSyndicateDetectorSystem.RatKingComponentName
+            .Should().Be(Registered("RatKingComponent"));
+
+        RobustaSyndicateDetectorSystem.ZombieComponentName
+            .Should().Be(Registered("ZombieComponent"));
+
+        RobustaSyndicateDetectorSystem.InitialInfectedComponentName
+            .Should().Be(Registered("InitialInfectedComponent"));
+
+        RobustaSyndicateDetectorSystem.HeadRevolutionaryComponentName
+            .Should().Be(Registered("HeadRevolutionaryComponent"));
+
+        RobustaSyndicateDetectorSystem.RevolutionaryComponentName
+            .Should().Be(Registered("RevolutionaryComponent"));
+
+        RobustaSyndicateDetectorSystem.ThiefBeaconComponentName
+            .Should().Be(Registered("ThiefBeaconComponent"));
 
         // The species component is whichever of the two the running build has.
         RobustaSyndicateDetectorSystem.SpeciesComponentNames

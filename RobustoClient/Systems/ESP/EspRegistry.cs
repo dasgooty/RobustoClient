@@ -16,7 +16,7 @@ public sealed class EspRegistry
     public IReadOnlyCollection<EspCategoryDefinition> Categories => _categories.Values;
 
     internal const string DefaultConfig = @"
-# rob-esp-version: 8
+# rob-esp-version: 9
 - id: OocName
   priority: 5
   color: ""#FFFFFF""
@@ -94,6 +94,16 @@ public sealed class EspRegistry
     customRule: [ ""IsAlive"" ]
     hasNotComponent: [ ""PAI"" ]
 
+- id: DefaultDeadPlayer
+  priority: 9
+  color: ""#A0A0A0""
+  textFormat: ""[DEAD] {EntityName}""
+  group: ""ICName""
+  dock: Top
+  conditions:
+    customRule: [ ""IsDeadPlayer"" ]
+    hasNotComponent: [ ""PAI"" ]
+
 - id: MobName
   priority: 10
   color: ""#C8C8C8""
@@ -168,7 +178,7 @@ public sealed class EspRegistry
 ";
 
     /// <summary>Version of <see cref="DefaultConfig"/>, an older file on disk is rewritten from the default.</summary>
-    internal const int ConfigVersion = 8;
+    internal const int ConfigVersion = 9;
 
     private const string ConfigVersionKey = "# rob-esp-version:";
 
@@ -251,7 +261,7 @@ public sealed class EspRegistry
             def.Priority = prio;
 
         if (mapping.TryGet("color", out ValueDataNode? colorNode))
-            def.Color = Color.FromHex(colorNode.Value, Color.White);
+            def.Color = ImGui.Theme.ThemeHex.TryParseColor(colorNode.Value, out var parsed) ? parsed : Color.White;
 
         if (mapping.TryGet("colorFrom", out ValueDataNode? colorFromNode))
             def.ColorFrom = colorFromNode.Value;
